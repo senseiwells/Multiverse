@@ -19,7 +19,7 @@ repositories {
 }
 
 
-val modVersion = "0.6.0"
+val modVersion = "0.6.1"
 val releaseVersion = "${modVersion}+${libs.versions.minecraft.get()}"
 version = releaseVersion
 group = "me.senseiwells"
@@ -70,7 +70,7 @@ tasks {
         file = jar.get().archiveFile
         changelog.set(
             """
-            - Update to 26.3
+            - Fix world borders in custom dimensions not syncing with players until relog
             """.trimIndent()
         )
         type = STABLE
