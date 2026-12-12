@@ -1,6 +1,5 @@
 package me.senseiwells.multiverse.commands
 
-import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType
@@ -12,9 +11,10 @@ import me.senseiwells.multiverse.commands.argument.SeedArgument
 import me.senseiwells.multiverse.level.TickManagedCustomLevelFactory
 import me.senseiwells.multiverse.utils.MultiverseRegistries
 import me.senseiwells.multiverse.utils.multiverse
-import net.casual.arcade.commands.*
+import net.casual.arcade.commands.CommandTree
 import net.casual.arcade.commands.arguments.RegionPosArgument
 import net.casual.arcade.commands.arguments.RegistryElementArgument
+import net.casual.arcade.commands.utils.*
 import net.casual.arcade.dimensions.level.CustomLevel
 import net.casual.arcade.dimensions.level.LevelPersistence
 import net.casual.arcade.dimensions.level.vanilla.VanillaDimension
@@ -29,14 +29,17 @@ import net.casual.arcade.utils.registries.toIdString
 import net.casual.arcade.utils.registries.toKey
 import net.minecraft.commands.CommandBuildContext
 import net.minecraft.commands.CommandSourceStack
-import net.minecraft.commands.SharedSuggestionProvider
+import net.minecraft.commands.arguments.BooleanArgument
 import net.minecraft.commands.arguments.DimensionArgument
 import net.minecraft.commands.arguments.IdentifierArgument
 import net.minecraft.commands.arguments.coordinates.Vec2Argument
 import net.minecraft.commands.arguments.coordinates.Vec3Argument
+import net.minecraft.commands.suggestions.SuggestionContext
+import net.minecraft.commands.suggestions.SuggestionProviders
 import net.minecraft.core.Holder
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
 import net.minecraft.server.permissions.PermissionLevel
 import net.minecraft.world.level.dimension.LevelStem
 import net.minecraft.world.level.gamerules.GameRules
@@ -72,11 +75,11 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
                             executes { createStemmedDimension(it, 0, hasCustomGamerules = false, hasCustomTickManager = false, hasStructures = true) }
                             argument("seed", SeedArgument.seed()) {
                                 executes { createStemmedDimension(it, hasCustomGamerules = false, hasCustomTickManager = false, hasStructures = true) }
-                                argument("has-custom-gamerules", BoolArgumentType.bool()) {
+                                argument("has-custom-gamerules", BooleanArgument.bool()) {
                                     executes { createStemmedDimension(it, hasCustomTickManager = false, hasStructures = true) }
-                                    argument("has-custom-tickrate", BoolArgumentType.bool()) {
+                                    argument("has-custom-tickrate", BooleanArgument.bool()) {
                                         executes { createStemmedDimension(it, hasStructures = true ) }
-                                        argument("has-structures", BoolArgumentType.bool()) {
+                                        argument("has-structures", BooleanArgument.bool()) {
                                             executes(::createStemmedDimension)
                                         }
                                     }
@@ -103,7 +106,7 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
                 argument("from", DimensionArgument.dimension()) {
                     argument("to", IdentifierArgument.id()) {
                         executes { cloneDimension(it, false, null, null) }
-                        argument("has-custom-tickrate", BoolArgumentType.bool()) {
+                        argument("has-custom-tickrate", BooleanArgument.bool()) {
                             executes { cloneDimension(it, fromRegion = null, toRegion = null) }
                             argument("region-from", RegionPosArgument.region()) {
                                 executes { cloneDimension(it, toRegion = null) }
@@ -118,7 +121,7 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
             literal("delete") {
                 requiresPermission(multiverse("commands.multiverse.delete"), true)
                 argument("dimension", DimensionArgument.dimension()) {
-                    suggests(::suggestCustomDimensions)
+                    suggests(SuggestionProviders.serverOnly(::suggestCustomDimensions))
                     executes(::deleteCustomDimension)
                     literal("force") {
                         executes { deleteCustomDimension(it, true) }
@@ -147,9 +150,9 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
     private fun createStemmedDimension(
         context: CommandContext<CommandSourceStack>,
         seed: Long = SeedArgument.getSeed(context, "seed"),
-        hasCustomGamerules: Boolean = BoolArgumentType.getBool(context, "has-custom-gamerules"),
-        hasCustomTickManager: Boolean = BoolArgumentType.getBool(context, "has-custom-tickrate"),
-        hasStructures: Boolean = BoolArgumentType.getBool(context, "has-structures")
+        hasCustomGamerules: Boolean = BooleanArgument.getBool(context, "has-custom-gamerules"),
+        hasCustomTickManager: Boolean = BooleanArgument.getBool(context, "has-custom-tickrate"),
+        hasStructures: Boolean = BooleanArgument.getBool(context, "has-structures")
     ): Int {
         val server = context.source.server
         val stem = this.getStemHolder(context, "stem")
@@ -195,14 +198,14 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
         val keys = VanillaDimension.entries.zip(listOf(overworldKey, netherKey, endKey))
 
         val server = context.source.server
-        for ((_, key) in keys) {
+        for ([_, key] in keys) {
             if (server.levelKeys().contains(key)) {
                 throw DIMENSION_ALREADY_EXISTS.create(key.toIdString())
             }
         }
 
         val levels = VanillaLikeLevelsBuilder.build(server) {
-            for ((dimension, key) in keys) {
+            for ([dimension, key] in keys) {
                 set(dimension) {
                     dimensionKey(key)
                     seed(seed)
@@ -215,7 +218,7 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
         }
 
         val message = Component {
-            literal("Successfully created custom dimensions") + nl + keys.joinToComponent(nl) { (dim, key) ->
+            literal("Successfully created custom dimensions") + nl + keys.joinToComponent(nl) { [dim, key] ->
                 val command = "/multiverse teleport ${key.identifier()} ~ ~ ~"
                 Component.literal("[Click to teleport to $dim]").suggestCommand(command).yellow()
             }
@@ -225,7 +228,7 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
 
     private fun cloneDimension(
         context: CommandContext<CommandSourceStack>,
-        hasCustomTickManager: Boolean = BoolArgumentType.getBool(context, "has-custom-tickrate"),
+        hasCustomTickManager: Boolean = BooleanArgument.getBool(context, "has-custom-tickrate"),
         fromRegion: Vector2i? = RegionPosArgument.getRegion(context, "region-from"),
         toRegion: Vector2i? = RegionPosArgument.getRegion(context, "region-to")
     ): Int {
@@ -313,12 +316,14 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
     }
 
     private fun suggestCustomDimensions(
-        context: CommandContext<CommandSourceStack>,
+        server: MinecraftServer,
+        @Suppress("UNUSED_PARAMETER")
+        context: CommandContext<out SuggestionContext>,
         builder: SuggestionsBuilder
     ): CompletableFuture<Suggestions> {
-        val dimensions = context.source.server.allLevels.filterIsInstance<CustomLevel>()
+        val dimensions = server.allLevels.filterIsInstance<CustomLevel>()
             .map { level -> level.dimension().identifier() }
-        return SharedSuggestionProvider.suggestResource(dimensions, builder)
+        return SuggestionContext.suggestResource(dimensions, builder)
     }
 
     @OptIn(ExperimentalPathApi::class)
@@ -378,7 +383,7 @@ object MultiverseCommand: CommandTree<CommandSourceStack> {
         // We get reference holders to those who exist in the vanilla registries
         // and provide direct holders for those which are not.
         val stem = RegistryElementArgument.getHolder<LevelStem>(context, name)
-        val access = context.source.registryAccess()
+        val access = context.source.server.registryAccess()
         val stems = access.lookupOrThrow(Registries.LEVEL_STEM)
         val key = stems.getResourceKey(stem.value()).getOrNull() ?: return Holder.direct(stem.value())
         return stems.getOrThrow(key)

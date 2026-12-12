@@ -4,7 +4,7 @@ import me.senseiwells.multiverse.commands.MultiverseCommand
 import me.senseiwells.multiverse.level.TickManagedCustomLevelFactory
 import me.senseiwells.multiverse.utils.MultiverseRegistries
 import me.senseiwells.multiverse.utils.multiverse
-import net.casual.arcade.commands.register
+import net.casual.arcade.commands.utils.register
 import net.casual.arcade.dimensions.utils.DimensionRegistries
 import net.casual.arcade.events.GlobalEventHandler
 import net.casual.arcade.events.server.ServerRegisterCommandEvent
@@ -69,7 +69,7 @@ object Multiverse: ModInitializer {
 
     private fun createLayeredGenerator(biome: Holder<Biome>, vararg layers: Pair<Block, Int>): FlatLevelSource {
         val settings = FlatLevelGeneratorSettings(Optional.empty(), biome, listOf())
-        for ((block, height) in layers) {
+        for ([block, height] in layers) {
             settings.layersInfo.add(FlatLayerInfo(height, block))
         }
         settings.updateLayers()
